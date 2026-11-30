@@ -70,6 +70,22 @@ fn release_workflow_binds_the_dmg_to_reviewed_source() {
 }
 
 #[test]
+fn release_sbom_generation_is_isolated_from_signing() {
+    let (inventory, signing) = RELEASE_WORKFLOW.split_once("\n  release:\n").unwrap();
+    assert!(inventory.contains("permissions:\n      contents: read\n    steps:"));
+    assert!(!inventory.contains("environment: release"));
+    assert!(!inventory.contains("secrets."));
+    assert!(inventory.contains("sbom-attest generate --package av --locked"));
+    assert!(inventory.contains("uses: anchore/sbom-action@"));
+    assert!(inventory.contains("python3 scripts/test-release-sbom.py"));
+    assert!(signing.contains("needs: sbom"));
+    assert!(signing.contains("- *download-inventory"));
+    assert!(signing.contains("- *verify-inventory"));
+    assert!(!signing.contains("sbom-attest"));
+    assert!(!signing.contains("anchore/sbom-action"));
+}
+
+#[test]
 fn release_assets_are_immutable_and_never_replaced() {
     assert!(RELEASE_WORKFLOW.contains("--draft"));
     assert!(PUBLISH_SCRIPT.contains(".immutable"));
@@ -130,13 +146,12 @@ fn release_builds_are_actions_only_and_fail_closed() {
     assert!(BUILD_SCRIPT.starts_with("#!/bin/bash\n"));
     assert!(!BUILD_SCRIPT.contains("av inject"));
     assert!(PUBLISH_SCRIPT.starts_with(
-        "#!/usr/local/bin/av inject -- /bin/bash\n\
-# --- automic-vault\n\
-# capabilities:\n\
-#   gh: trusted\n\
-#   aws: trusted\n\
-#   gpg-signing: trusted\n\
-#   ssh-agent: trusted\n\
+        "#!/opt/bru/bin/bru run -- /bin/bash\n\
+# --- irnbru\n\
+# policies:\n\
+#   gh: write\n\
+#   aws: write\n\
+#   gpg-signing: local-write\n\
 # ---\n"
     ));
     assert!(!PUBLISH_SCRIPT.contains("APPLE_PASSWORD"));
